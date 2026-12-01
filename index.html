@@ -32,7 +32,7 @@ canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: bl
 #tugNum.danger { color: #ff5a5a; }
 #tugHint { font-size: clamp(16px, 3.4vw, 26px); font-weight: 700; text-shadow: 0 2px 8px rgba(0,0,0,.9); padding: 0 16px; }
 
-#reveal { position: absolute; top: 28%; left: 0; right: 0; text-align: center; }
+#reveal { position: absolute; top: 14%; left: 0; right: 0; text-align: center; }
 #reveal .rv { display: flex; justify-content: center; align-items: center; gap: 24px; font-size: clamp(56px, 12vw, 110px); }
 #reveal .vs { font-size: 24px; opacity: .8; }
 #rvResult { font-size: clamp(20px, 4vw, 32px); font-weight: 800; margin-top: 6px; text-shadow: 0 2px 10px rgba(0,0,0,.8); }
@@ -78,6 +78,23 @@ canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: bl
 }
 .linkBtn:active { transform: scale(.96); }
 
+#rpsChip { font-size: 15px; }
+#reveal .side { display: flex; flex-direction: column; align-items: center; }
+#reveal .who { font-size: 16px; font-weight: 800; opacity: .9; margin-top: 2px; }
+#roleBanner { font-size: clamp(34px, 8vw, 72px); font-weight: 900; margin-top: 4px; text-shadow: 0 4px 16px rgba(0,0,0,.85); }
+#roleBanner.atk { color: #ff6b6b; }
+#roleBanner.def { color: #6bb6ff; }
+#roleBanner.tie { color: #ffd23f; }
+#countdown {
+  position: absolute; top: 50%; left: 0; right: 0; text-align: center;
+  font-size: clamp(70px, 18vw, 150px); font-weight: 900; text-shadow: 0 6px 24px rgba(0,0,0,.85);
+}
+#roleHint {
+  position: absolute; top: calc(54px + env(safe-area-inset-top)); left: 0; right: 0; text-align: center;
+  font-size: clamp(15px, 3.2vw, 22px); font-weight: 800; text-shadow: 0 2px 8px rgba(0,0,0,.9); padding: 0 12px;
+}
+.rpsBtns button.sel, .rpsBtns button.sel:disabled { opacity: 1; outline: 5px solid #ffd23f; }
+
   </style>
   <script type="importmap">
   { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -89,7 +106,7 @@ canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: bl
   <div id="hud">
     <div id="topbar">
       <span id="roundInfo"></span>
-      <span id="roleBadge" class="hidden"></span>
+      <span id="rpsChip" class="hidden"></span>
     </div>
 
     <div id="bigText" class="hidden"></div>
@@ -97,11 +114,6 @@ canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: bl
     <div id="tug" class="hidden">
       <div id="tugNum">5.0</div>
       <div id="tugHint"></div>
-    </div>
-
-    <div id="reveal" class="hidden">
-      <div class="rv"><span id="rvMe"></span><span class="vs">VS</span><span id="rvAi"></span></div>
-      <div id="rvResult"></div>
     </div>
 
     <div id="rps" class="hidden">
@@ -164,6 +176,7 @@ const Phase = Object.freeze({
   IDLE: 'idle',
   RPS: 'rps',
   REVEAL: 'reveal',
+  READY: 'ready',
   ARENA: 'arena',
   TUG: 'tug',
   PAUSE: 'pause',
@@ -181,7 +194,10 @@ function rpsCompare(a, b) {
 
 // 시간 단위는 모두 ms. [최소, 최대] 범위는 그 안에서 무작위.
 const CONFIG = Object.freeze({
-  REVEAL_MS: 1400,
+  REVEAL_MS: 0,                 // 결과 공개 후 공격/방어 시작까지 (0 = 딜레이 없이 바로)
+  TIE_MS: 1400,                 // 비겼을 때 손모양을 보여주는 시간
+  READY_TICKS: 0,               // 결과 후 "3, 2, 1" 카운트다운 횟수 (0 = 없음, 바로 시작)
+  READY_TICK_MS: 600,           // 카운트다운 한 칸의 길이
   ARENA_TIMEOUT_MS: 7000,
   TUG_LIMIT_MS: 5000,           // 줄다리기 제한 시간 (5초)
   BLOCK_PAUSE_MS: 1600,
@@ -190,14 +206,14 @@ const CONFIG = Object.freeze({
   AI_RPS_DELAY: [500, 1300],    // AI가 가위바위보를 내기까지
 
   // AI가 공격자일 때
-  AI_ATTACK_REACT: [350, 700],  // 공개 후 뿅망치를 잡기까지
+  AI_ATTACK_REACT: [600, 1000], // 공개 후 뿅망치를 잡기까지
   AI_LIFT_MS: 120,              // 잡고 들어올리기
   AI_WINDUP_MS: 150,            // 휘두르기 전 준비 동작
   AI_SWING_MS: 280,             // 휘두르는 시간
   AI_ATTACK_AFTER_TUG: [150, 300], // 줄다리기에서 상대가 놓은 뒤 휘두르기까지
 
   // AI가 방어자일 때
-  AI_GUARD_REACT: [550, 1000],  // 공개 후 냄비를 잡기까지
+  AI_GUARD_REACT: [700, 1200],  // 공개 후 냄비를 잡기까지
   AI_GUARD_MOVE_MS: 250,        // 냄비를 머리 위로 올리는 시간
   AI_CONTEST_CHANCE: 0.3,       // 뿅망치를 같이 잡으려는 확률
   AI_CONTEST_PATIENCE_MS: 1800, // 상대가 뿅망치를 안 잡으면 포기하고 냄비로
@@ -282,7 +298,8 @@ class Match {
   // ---------- 사람 입력 ----------
   // 물건 잡기. 성공하면 true
   humanGrab(item, now) {
-    if (this.phase !== Phase.ARENA) return false;
+    const canGrab = this.phase === Phase.RPS || this.phase === Phase.REVEAL || this.phase === Phase.ARENA;
+    if (!canGrab) return false;
     if (this.swing) return false;                         // AI가 휘두르는 중에는 못 잡음
     if (this.holders.hammer.human || this.holders.pot.human) return false;
     this.holders[item].human = true;
@@ -291,7 +308,7 @@ class Match {
     if (item === 'hammer') {
       if (this.holders.hammer.ai) {
         this._startTug(now);
-      } else if (this.humanRole === 'attacker' && this._plan.contest
+      } else if (this.phase === Phase.ARENA && this.humanRole === 'attacker' && this._plan.contest
                  && this._plan.contestGrabAt == null && this._plan.potGrabAt == null) {
         this._plan.contestGrabAt = now + this._between(this.cfg.AI_CONTEST_GRAB_DELAY);
       }
@@ -348,6 +365,7 @@ class Match {
     switch (this.phase) {
       case Phase.RPS: this._updateRps(now); break;
       case Phase.REVEAL: this._updateReveal(now); break;
+      case Phase.READY: this._updateReady(now); break;
       case Phase.ARENA: this._updateArena(now); break;
       case Phase.TUG: this._updateTug(now); break;
       case Phase.PAUSE:
@@ -367,6 +385,7 @@ class Match {
     }
     if (this.choice.human !== null && this.choice.ai !== null) {
       this._rpsResult = rpsCompare(this.choice.human, this.choice.ai);
+      this.humanRole = this._rpsResult === 1 ? 'attacker' : this._rpsResult === -1 ? 'defender' : null;
       this._revealAt = now;
       this.phase = Phase.REVEAL;
       this.emit('reveal', {
@@ -376,13 +395,33 @@ class Match {
   }
 
   _updateReveal(now) {
-    if (now - this._revealAt < this.cfg.REVEAL_MS) return;
     if (this._rpsResult === 0) {
+      if (now - this._revealAt < this.cfg.TIE_MS) return;
       this.emit('tie', {});
       this._startRound(now);
       return;
     }
-    this.humanRole = this._rpsResult === 1 ? 'attacker' : 'defender';
+    if (now - this._revealAt < this.cfg.REVEAL_MS) return;
+    // 결과를 확인할 시간을 주고, 카운트다운이 끝난 뒤에야 잡을 수 있다
+    this.phase = Phase.READY;
+    this._readyAt = now;
+    this._readyShown = 0;
+    this.emit('readyStart', { humanRole: this.humanRole });
+    this._updateReady(now);
+  }
+
+  _updateReady(now) {
+    const c = this.cfg;
+    const elapsed = now - this._readyAt;
+    const shown = Math.min(c.READY_TICKS, Math.floor(elapsed / c.READY_TICK_MS) + 1);
+    while (this._readyShown < shown) {
+      this._readyShown++;
+      this.emit('readyTick', { remaining: c.READY_TICKS - this._readyShown + 1 });
+    }
+    if (elapsed >= c.READY_TICKS * c.READY_TICK_MS) this._beginArena(now);
+  }
+
+  _beginArena(now) {
     this.phase = Phase.ARENA;
     this._arenaStartAt = now;
     this._planArena(now);
@@ -403,6 +442,9 @@ class Match {
       p.contestGiveUpAt = now + c.AI_CONTEST_PATIENCE_MS;
       p.contestGrabAt = null;
       p.potGrabAt = p.contest ? null : now + this._between(c.AI_GUARD_REACT) * s;
+      if (p.contest && this.holders.hammer.human) {
+        p.contestGrabAt = now + this._between(c.AI_CONTEST_GRAB_DELAY);
+      }
     }
   }
 
@@ -618,10 +660,12 @@ const L = {
   hammerHome: new THREE.Vector3(-0.32, 0.9, 0.32),
   potHome: new THREE.Vector3(0.36, 0.8, 0.05),
   tugPos: new THREE.Vector3(0, 1.0, -0.05),
-  myBase: new THREE.Vector3(0.75, 0.85, 2.1),    // 내 팔이 시작되는 곳 (화면 밖 아래)
+  myBase: new THREE.Vector3(0.45, 0.8, 2.2),     // 내 팔이 시작되는 곳 (화면 밖 아래)
   myRest: new THREE.Vector3(0.5, 1.08, 0.95),
   oppRestR: new THREE.Vector3(0.45, 0.95, -0.95),
   oppRestL: new THREE.Vector3(-0.5, 0.95, -1.0),
+  myGesture: new THREE.Vector3(-0.3, 1.3, 0.95),   // 가위바위보 공개 때 내 손이 올라오는 곳
+  oppGesture: new THREE.Vector3(0.3, 1.5, -0.7),   // 상대 손
   myGuardPot: new THREE.Vector3(0, 1.5, 1.05),   // 내 머리 위(눈앞)로 든 냄비
   oppGuardPot: new THREE.Vector3(0, 1.8, -1.3),  // 상대가 든 냄비
   windup: new THREE.Vector3(0.1, 1.75, -1.1),    // AI가 뿅망치를 치켜든 위치
@@ -686,12 +730,68 @@ function makePot() {
   return g;
 }
 
+const SKIN = 0xf2c7a5;
+
+// 잡을 때는 둥근 손, 가위바위보 공개 때는 손모양(가위/바위/보)을 보여준다
 function makeHand() {
   const g = new THREE.Group();
-  g.add(sphere(0.075, 0xf2c7a5));
-  const thumb = sphere(0.035, 0xf2c7a5, 10);
+
+  const grip = new THREE.Group();
+  grip.add(sphere(0.075, SKIN));
+  const thumb = sphere(0.035, SKIN, 10);
   thumb.position.set(0.06, 0.03, 0.03);
-  g.add(thumb);
+  grip.add(thumb);
+  g.add(grip);
+
+  const gesture = new THREE.Group();
+  gesture.visible = false;
+  g.add(gesture);
+  const palm = box(0.1, 0.1, 0.035, SKIN);
+  gesture.add(palm);
+
+  // 손가락 하나: 손바닥 위쪽(baseX, baseY)에서 angle만큼 기울어 len만큼 뻗음
+  const finger = (baseX, baseY, len, angle) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, len, 8), mat(SKIN));
+    m.position.set(baseX - Math.sin(angle) * len / 2, baseY + Math.cos(angle) * len / 2, 0);
+    m.rotation.z = angle;
+    return m;
+  };
+
+  const shapes = { paper: new THREE.Group(), rock: new THREE.Group(), scissors: new THREE.Group() };
+
+  // 보: 다섯 손가락을 모두 펴기
+  shapes.paper.add(
+    finger(-0.036, 0.05, 0.085, 0.12), finger(-0.012, 0.05, 0.097, 0.04),
+    finger(0.012, 0.05, 0.092, -0.04), finger(0.036, 0.05, 0.076, -0.12),
+    finger(0.05, -0.01, 0.065, -1.0));
+
+  // 바위: 주먹
+  const fist = box(0.105, 0.07, 0.055, SKIN);
+  fist.position.set(0, 0.06, 0.012);
+  const fistThumb = box(0.07, 0.026, 0.03, SKIN);
+  fistThumb.position.set(0, 0.04, 0.045);
+  shapes.rock.add(fist, fistThumb);
+
+  // 가위: 검지·중지만 V자로 펴고 나머지는 접기
+  const curled = box(0.045, 0.05, 0.045, SKIN);
+  curled.position.set(0.045, 0.07, 0.015);
+  const sThumb = sphere(0.022, SKIN, 8);
+  sThumb.position.set(0.02, 0.055, 0.04);
+  shapes.scissors.add(finger(-0.02, 0.05, 0.095, 0.22), finger(0.015, 0.05, 0.105, -0.2), curled, sThumb);
+
+  for (const k of Object.keys(shapes)) {
+    shapes[k].visible = false;
+    gesture.add(shapes[k]);
+  }
+
+  g.userData.cur = null;
+  g.userData.setGesture = (name) => {
+    if (g.userData.cur === name) return;
+    g.userData.cur = name;
+    grip.visible = !name;
+    gesture.visible = !!name;
+    for (const k of Object.keys(shapes)) shapes[k].visible = (k === name);
+  };
   return g;
 }
 
@@ -845,7 +945,8 @@ window.addEventListener('resize', () => world.resize());
 
 // ---------------- 입력 상태 ----------------
 const ptr = { down: false, held: null, id: null, x: 0, y: 0 };
-const fx = { shakeUntil: 0, oppHitAt: 0, stretch: 0, lastTugSec: -1 };
+const fx = { shakeUntil: 0, oppHitAt: 0, stretch: 0, lastTugSec: -1, gesture: null };
+let strikeArmed = false;   // 상대 머리 구역에 '들어가는 순간'에만 타격으로 인정 (미리 들고 있다가 바로 치기 방지)
 
 function W() { return window.innerWidth; }
 function H() { return window.innerHeight; }
@@ -868,46 +969,34 @@ function onMatchEvent(type, d) {
   switch (type) {
     case 'round':
       $('roundInfo').textContent = `라운드 ${d.round} · 막은 횟수 ${d.blocks}`;
-      $('roleBadge').classList.add('hidden');
-      $('reveal').classList.add('hidden');
       $('tug').classList.add('hidden');
+      fx.gesture = null;
       $('rpsMsg').textContent = '가위바위보!';
-      document.querySelectorAll('#rps button').forEach((b) => { b.disabled = false; });
+      document.querySelectorAll('#rps button').forEach((b) => { b.disabled = false; b.classList.remove('sel'); });
+      $('rpsChip').classList.add('hidden');
       $('rps').classList.remove('hidden');
       hideBig();
       releaseInput();
       break;
 
     case 'humanChose':
-      $('rpsMsg').textContent = '상대를 기다리는 중…';
-      document.querySelectorAll('#rps button').forEach((b) => { b.disabled = true; });
+      $('rpsMsg').textContent = `내 선택 ${CH[d.choice][0]} · 상대를 기다리는 중…`;
+      document.querySelectorAll('#rps button').forEach((b) => { b.disabled = true; b.classList.toggle('sel', b.dataset.c === d.choice); });
       sfx.tap();
       break;
 
-    case 'reveal': {
+    case 'reveal':
       $('rps').classList.add('hidden');
-      $('rvMe').textContent = CH[d.human][0];
-      $('rvAi').textContent = CH[d.ai][0];
-      $('rvResult').textContent = d.result === 0 ? '비겼어요!' : d.result === 1 ? '이겼어요! 내가 공격!' : '졌어요… 내가 방어!';
-      $('reveal').classList.remove('hidden');
+      $('rpsChip').textContent = `나 ${CH[d.human][0]} vs ${CH[d.ai][0]} 상대`;
+      $('rpsChip').classList.remove('hidden');
+      fx.gesture = { me: d.human, ai: d.ai, until: performance.now() + 1800 };
       sfx.reveal();
       buzz(25);
       break;
-    }
 
     case 'tie':
       big('비겼어요! 다시!', 900);
       break;
-
-    case 'arena': {
-      $('reveal').classList.add('hidden');
-      const atk = d.humanRole === 'attacker';
-      const badge = $('roleBadge');
-      badge.textContent = atk ? '⚔️ 공격' : '🛡️ 방어';
-      badge.classList.remove('hidden');
-      big(atk ? '뿅망치로 상대 머리를 쳐요!' : '냄비로 머리를 막아요!', 1600);
-      break;
-    }
 
     case 'humanGrab':
     case 'aiGrab':
@@ -920,8 +1009,6 @@ function onMatchEvent(type, d) {
       break;
 
     case 'tugStart': {
-      const atk = d.humanRole === 'attacker';
-      $('tugHint').textContent = atk ? '꽉 잡아요! 상대가 놓을 때까지!' : '손가락을 떼서 뿅망치를 놓고 냄비로 막아요!';
       $('tug').classList.remove('hidden');
       fx.lastTugSec = -1;
       hideBig();
@@ -1059,19 +1146,24 @@ function endPointer(e) {
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 
-// 손가락 위치 -> 책상 위 공중(holdY 높이) 3D 위치
+// 손가락 위치 -> 3D 위치.
+// 물건이 항상 손가락이 가리키는 시선(ray) 위에 있게 해서 화면 전체를 쓸 수 있다.
+// 화면 아래쪽일수록 책상 위(가까이), 위쪽일수록 높고 먼 곳(상대 쪽)으로 깊이를 바꾼다.
+const FAR_Z = -1.3;
 function planPos(out) {
   ndc.set((ptr.x / W()) * 2 - 1, -(ptr.y / H()) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hit = raycaster.ray.intersectPlane(holdPlane, out);
-  if (!hit) {
-    // 시선이 수평선보다 위: 가장 먼 곳으로 본다
-    const d = raycaster.ray.direction;
-    out.set(L.camPos.x + (d.x / Math.max(0.001, Math.abs(d.z))) * 3.2, L.holdY, -1.3);
-  }
-  out.x = clamp(out.x, -1.1, 1.1);
-  out.z = clamp(out.z, -1.3, 1.2);
-  out.y = L.holdY;
+  const o = raycaster.ray.origin;
+  const d = raycaster.ray.direction;
+  const farL = (o.z - FAR_Z) / Math.max(0.2, -d.z);                 // FAR_Z 에 닿는 거리
+  let nearL = d.y < -0.02 ? (o.y - 0.95) / -d.y : farL;            // 책상 위 높이(0.95)와 만나는 거리
+  nearL = Math.min(nearL, farL);
+  const sNorm = clamp((ptr.y / H() - 0.15) / 0.8, 0, 1);           // 0: 화면 위, 1: 화면 아래
+  const dist = lerp(farL, nearL, sNorm);
+  out.copy(o).addScaledVector(d, dist);
+  out.x = clamp(out.x, -1.9, 1.9);
+  out.y = Math.max(out.y, 0.9);
+  out.z = clamp(out.z, -1.9, 1.5);
   return out;
 }
 
@@ -1106,7 +1198,8 @@ function updatePoses(dt, now) {
   const h = world.hammer;
   const p = world.pot;
   const inPlay = m.phase === Phase.ARENA || m.phase === Phase.TUG;
-  const holdersActive = inPlay || m.phase === Phase.OVER;
+  const canHold = inPlay || m.phase === Phase.RPS || m.phase === Phase.REVEAL;
+  const holdersActive = canHold || m.phase === Phase.OVER;
   const kHand = 1 - Math.exp(-dt * 18);
   const kObj = 1 - Math.exp(-dt * 14);
 
@@ -1120,7 +1213,7 @@ function updatePoses(dt, now) {
       V.hT.x += Math.sin(now * 0.045) * 0.03 * (0.4 + fx.stretch);
       V.hT.z += Math.cos(now * 0.037) * 0.02;
       hRot = -0.9;
-    } else if (inPlay && m.holders.hammer.human) {
+    } else if (canHold && m.holders.hammer.human) {
       planPos(V.plan);
       const pb = strikeBlend();
       world.getStrikeOppPose(V.strike);
@@ -1161,7 +1254,7 @@ function updatePoses(dt, now) {
     V.pT.copy(L.potHome);
     let pRot = 0;
     let snap = false;
-    if (inPlay && m.holders.pot.human) {
+    if (canHold && m.holders.pot.human) {
       planPos(V.plan);
       const g = zone.guardG;
       V.pT.copy(V.plan).lerp(L.myGuardPot, g);
@@ -1196,27 +1289,49 @@ function updatePoses(dt, now) {
   }
 
   // ----- 손 -----
+  const gActive = !!fx.gesture && now < fx.gesture.until && m.phase !== Phase.OVER;
+  const meHolding = holdersActive && (m.holders.hammer.human || m.holders.pot.human);
+  const aiHolding = holdersActive && (m.holders.hammer.ai || m.holders.pot.ai);
+
   // 내 손
   V.mh.copy(L.myRest);
   V.mh.y += Math.sin(now * 0.003) * 0.012;
-  if (holdersActive && m.holders.hammer.human) {
-    handleDir(h.rotation.x, V.dir);
-    V.mh.copy(h.position).addScaledVector(V.dir, m.phase === Phase.TUG ? 0.05 : 0.18);
-  } else if (holdersActive && m.holders.pot.human) {
-    V.mh.set(p.position.x + 0.24, p.position.y + 0.12, p.position.z);
+  let meScale = 1;
+  if (gActive && !meHolding) {
+    V.mh.copy(L.myGesture);
+    meScale = 1.7;
+    world.handMe.userData.setGesture(fx.gesture.me);
+  } else {
+    world.handMe.userData.setGesture(null);
+    if (holdersActive && m.holders.hammer.human) {
+      handleDir(h.rotation.x, V.dir);
+      V.mh.copy(h.position).addScaledVector(V.dir, m.phase === Phase.TUG ? 0.05 : 0.18);
+    } else if (holdersActive && m.holders.pot.human) {
+      V.mh.set(p.position.x + 0.24, p.position.y + 0.12, p.position.z);
+    }
   }
   world.handMe.position.lerp(V.mh, kHand);
+  world.handMe.scale.setScalar(lerp(world.handMe.scale.x, meScale, kHand));
 
   // 상대 오른손
   V.oh.copy(L.oppRestR);
   V.oh.y += Math.sin(now * 0.0027 + 1) * 0.012;
-  if (holdersActive && m.holders.hammer.ai) {
-    handleDir(h.rotation.x, V.dir);
-    V.oh.copy(h.position).addScaledVector(V.dir, m.phase === Phase.TUG ? 0.42 : 0.2);
-  } else if (holdersActive && m.holders.pot.ai) {
-    V.oh.set(p.position.x + 0.24, p.position.y + 0.12, p.position.z);
+  let aiScale = 1;
+  if (gActive && !aiHolding) {
+    V.oh.copy(L.oppGesture);
+    aiScale = 3.0;
+    world.handOppR.userData.setGesture(fx.gesture.ai);
+  } else {
+    world.handOppR.userData.setGesture(null);
+    if (holdersActive && m.holders.hammer.ai) {
+      handleDir(h.rotation.x, V.dir);
+      V.oh.copy(h.position).addScaledVector(V.dir, m.phase === Phase.TUG ? 0.42 : 0.2);
+    } else if (holdersActive && m.holders.pot.ai) {
+      V.oh.set(p.position.x + 0.24, p.position.y + 0.12, p.position.z);
+    }
   }
   world.handOppR.position.lerp(V.oh, kHand);
+  world.handOppR.scale.setScalar(lerp(world.handOppR.scale.x, aiScale, kHand));
 
   // ----- 팔 -----
   const thin = 1 - 0.55 * fx.stretch;
@@ -1266,8 +1381,9 @@ function frame() {
   if (ptr.down && ptr.held === 'pot') match.setHumanGuard(zone.guardG >= 0.9);
   else match.setHumanGuard(false);
 
-  if (ptr.down && ptr.held === 'hammer' && match.phase === Phase.ARENA
-      && match.humanRole === 'attacker' && zone.headDist <= zone.headR * 0.9) {
+  if (match.phase !== Phase.ARENA || !ptr.down || ptr.held !== 'hammer') strikeArmed = false;
+  else if (zone.headDist > zone.headR * 1.4) strikeArmed = true;
+  if (strikeArmed && match.humanRole === 'attacker' && zone.headDist <= zone.headR * 0.9) {
     match.humanStrike(now);
   }
 

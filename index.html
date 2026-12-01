@@ -662,13 +662,13 @@ const L = {
   tugPos: new THREE.Vector3(0, 1.0, -0.05),
   myBase: new THREE.Vector3(0.45, 0.8, 2.2),     // 내 팔이 시작되는 곳 (화면 밖 아래)
   myRest: new THREE.Vector3(0.5, 1.08, 0.95),
-  oppRestR: new THREE.Vector3(0.45, 0.95, -0.95),
-  oppRestL: new THREE.Vector3(-0.5, 0.95, -1.0),
-  myGesture: new THREE.Vector3(-0.3, 1.3, 0.95),   // 가위바위보 공개 때 내 손이 올라오는 곳
-  oppGesture: new THREE.Vector3(0.3, 1.5, -0.7),   // 상대 손
+  oppRestR: new THREE.Vector3(-0.45, 0.95, -0.95),  // 상대의 오른손 (마주보고 있어서 내 기준 왼쪽)
+  oppRestL: new THREE.Vector3(0.5, 0.95, -1.0),
+  myGesture: new THREE.Vector3(0.45, 1.1, 0.95),   // 가위바위보 공개: 내 손은 화면 오른쪽 아래
+  oppGesture: new THREE.Vector3(-0.75, 1.4, -0.7), // 상대 손은 화면 왼쪽 위 (상대의 오른손)
   myGuardPot: new THREE.Vector3(0, 1.5, 1.05),   // 내 머리 위(눈앞)로 든 냄비
   oppGuardPot: new THREE.Vector3(0, 1.8, -1.3),  // 상대가 든 냄비
-  windup: new THREE.Vector3(0.1, 1.75, -1.1),    // AI가 뿅망치를 치켜든 위치
+  windup: new THREE.Vector3(0.1, 1.75, -0.85),   // AI가 뿅망치를 치켜든 위치
   strikeMe: new THREE.Vector3(0, 1.45, 1.1),     // AI가 내리치는 위치
 };
 
@@ -875,10 +875,10 @@ function createWorld(canvas) {
   head.add(mouth);
 
   const shoulderR = new THREE.Object3D();
-  shoulderR.position.set(0.4, 1.4, OPP_Z);
+  shoulderR.position.set(-0.4, 1.4, OPP_Z);   // 상대의 오른쪽 어깨 (나를 마주보므로 내 기준 왼쪽)
   opp.add(shoulderR);
   const shoulderL = new THREE.Object3D();
-  shoulderL.position.set(-0.4, 1.4, OPP_Z);
+  shoulderL.position.set(0.4, 1.4, OPP_Z);
   opp.add(shoulderL);
 
   // ----- 팔과 손 -----
@@ -915,7 +915,7 @@ function createWorld(canvas) {
     resize,
     render() { renderer.render(scene, camera); },
     getOppHeadWorld(out) { return head.getWorldPosition(out); },
-    // 상대 머리를 내리치는 위치(얼굴 앞)
+    // 뿅망치 헤드(중심)가 닿을 위치: 상대 얼굴 앞
     getStrikeOppPose(out) {
       head.getWorldPosition(out);
       return out.add(new THREE.Vector3(0, -0.03, 0.3));
@@ -1086,6 +1086,7 @@ $('restartBtn').addEventListener('click', () => {
 function resetObjects() {
   world.hammer.position.copy(L.hammerHome);
   world.hammer.rotation.x = -Math.PI / 2;
+  world.hammer.rotation.y = 0;
   world.pot.position.copy(L.potHome);
   world.pot.rotation.x = 0;
 }
@@ -1149,7 +1150,7 @@ canvas.addEventListener('pointercancel', endPointer);
 // 손가락 위치 -> 3D 위치.
 // 물건이 항상 손가락이 가리키는 시선(ray) 위에 있게 해서 화면 전체를 쓸 수 있다.
 // 화면 아래쪽일수록 책상 위(가까이), 위쪽일수록 높고 먼 곳(상대 쪽)으로 깊이를 바꾼다.
-const FAR_Z = -1.3;
+const FAR_Z = -1.2;
 function planPos(out) {
   ndc.set((ptr.x / W()) * 2 - 1, -(ptr.y / H()) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
@@ -1188,10 +1189,23 @@ const strikeBlend = () => 1 - clamp((zone.headDist - zone.headR * 0.9) / (zone.h
 const V = {
   plan: new THREE.Vector3(), strike: new THREE.Vector3(), hT: new THREE.Vector3(),
   pT: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3(),
-  dir: new THREE.Vector3(), mh: new THREE.Vector3(), oh: new THREE.Vector3(),
+  dir: new THREE.Vector3(), mh: new THREE.Vector3(), oh: new THREE.Vector3(), grip: new THREE.Vector3(),
 };
 
 function handleDir(rotX, out) { return out.set(0, Math.cos(rotX), Math.sin(rotX)); }
+
+// 뿅망치 치수/자세 (world.js의 모양과 맞춤)
+const HEAD_OFF = 0.55;            // 잡는 곳에서 헤드 중심까지 거리
+const HEAD_HALF = 0.17;           // 헤드가 차지하는 앞뒤 반폭(여유 포함)
+const HELD_ROLL = Math.PI / 2;    // 잡고 있을 때 손잡이 축으로 90도 돌려 헤드가 세로가 되게
+const HELD_ROT = -0.9;            // 잡고 있을 때: 손잡이가 위로 서 있는 자세 (0에 가까울수록 더 세워짐)
+const STRIKE_ROT = -0.7;          // 때릴 때: 더 세워서 헤드가 아래로 내려가지 않게
+const BODY_Z = -1.5;              // 이 앞(내 쪽)에서만 뿅망치가 움직일 수 있음 (상대 몸 통과 방지)
+
+// 헤드 중심이 (x,y,z)에 오도록 하는 '잡는 곳' 위치
+function gripForHead(head, rotX, out) {
+  return out.set(head.x, head.y - Math.cos(rotX) * HEAD_OFF, head.z - Math.sin(rotX) * HEAD_OFF);
+}
 
 function updatePoses(dt, now) {
   const m = match;
@@ -1204,23 +1218,31 @@ function updatePoses(dt, now) {
   const kObj = 1 - Math.exp(-dt * 14);
 
   // ----- 뿅망치 -----
+  // 책상에 놓여 있을 땐 눕혀져 있고(헤드 가로), 잡으면 헤드가 세로가 되게 돌려 든다.
   if (m.phase !== Phase.OVER) {
     V.hT.copy(L.hammerHome);
     let hRot = -Math.PI / 2;
+    let hRoll = 0;
     let snap = false;
+    let clampBody = false;
     if (m.phase === Phase.TUG) {
       V.hT.copy(L.tugPos);
       V.hT.x += Math.sin(now * 0.045) * 0.03 * (0.4 + fx.stretch);
       V.hT.z += Math.cos(now * 0.037) * 0.02;
       hRot = -0.9;
+      hRoll = HELD_ROLL;
     } else if (canHold && m.holders.hammer.human) {
       planPos(V.plan);
       const pb = strikeBlend();
-      world.getStrikeOppPose(V.strike);
-      V.hT.copy(V.plan).lerp(V.strike, pb);
-      hRot = lerp(-0.6, -2.2, pb);
+      hRot = lerp(HELD_ROT, STRIKE_ROT, pb);
+      hRoll = HELD_ROLL;
+      world.getStrikeOppPose(V.strike);                 // 상대 얼굴 앞 = 헤드가 닿을 곳
+      gripForHead(V.strike, STRIKE_ROT, V.grip);
+      V.hT.copy(V.plan).lerp(V.grip, pb);
+      clampBody = true;
       snap = true;
     } else if (inPlay && m.holders.hammer.ai) {
+      hRoll = HELD_ROLL;
       if (m.swing) {
         const sw = m.swing;
         if (now < sw.windupEnd) {
@@ -1232,7 +1254,7 @@ function updatePoses(dt, now) {
           const t = clamp((now - sw.windupEnd) / (sw.impactAt - sw.windupEnd), 0, 1);
           const e = t * t;
           V.hT.copy(L.windup).lerp(L.strikeMe, e);
-          hRot = lerp(-0.5, 2.2, e);
+          hRot = lerp(-0.5, 1.4, e);
         }
         snap = true;
       } else {
@@ -1240,12 +1262,26 @@ function updatePoses(dt, now) {
         hRot = -0.9;
       }
     }
+    if (clampBody) {
+      // 헤드가 상대 몸/머리 속으로 파고들지 않게, 헤드의 가장 먼 면이 BODY_Z보다 뒤로 못 가게 한다
+      handleDir(hRot, V.dir);
+      const farZ = V.hT.z + V.dir.z * HEAD_OFF - HEAD_HALF;
+      if (farZ < BODY_Z) V.hT.z += BODY_Z - farZ;
+    }
     if (snap) h.position.copy(V.hT);
     else h.position.lerp(V.hT, kObj);
     h.rotation.x = snap ? hRot : lerp(h.rotation.x, hRot, kObj);
+    h.rotation.y = snap ? hRoll : lerp(h.rotation.y, hRoll, kObj);
   } else if (m.overReason === 'hit') {
-    if (m.winner === 'human') { world.getStrikeOppPose(V.hT); h.rotation.x = -2.2; }
-    else { V.hT.copy(L.strikeMe); h.rotation.x = 2.2; }
+    if (m.winner === 'human') {
+      world.getStrikeOppPose(V.strike);
+      gripForHead(V.strike, STRIKE_ROT, V.hT);
+      h.rotation.x = STRIKE_ROT;
+    } else {
+      V.hT.copy(L.strikeMe);
+      h.rotation.x = 1.4;
+    }
+    h.rotation.y = HELD_ROLL;
     h.position.copy(V.hT);
   }
 
